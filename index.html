@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Ultimate Smart To-Do with Charts</title>
+
+<!-- Chart.js CDN -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+:root{
+--bg:#0a192f;--card:#112240;--text:#e6f1ff;--accent:#64ffda;
+--danger:#ff6b6b;--warn:#feca57;
+}
+.light{
+--bg:#f2f6ff;--card:#fff;--text:#111;--accent:#0077ff;
+}
+*{box-sizing:border-box}
+body{
+margin:0;font-family:Arial;background:var(--bg);color:var(--text);
+display:flex;justify-content:center;align-items:flex-start;min-height:100vh;padding:20px;
+}
+.app{
+width:450px;background:var(--card);padding:18px;border-radius:14px;
+box-shadow:0 10px 40px rgba(0,0,0,.5);
+margin-bottom:20px;
+}
+h2{text-align:center}
+input,select,textarea{width:100%;padding:7px;border-radius:6px;border:none;margin:4px 0}
+button{padding:7px;border:none;border-radius:6px;cursor:pointer;margin-top:5px}
+.add{background:var(--accent)}
+.toggle{width:100%;background:#888;margin:5px 0}
+.stats{font-size:13px;margin:6px 0}
+.progress{height:8px;background:#333;border-radius:5px;overflow:hidden}
+.bar{height:100%;background:var(--accent)}
+.task{background:rgba(255,255,255,.1);padding:10px;border-radius:6px;margin:7px 0;cursor:grab}
+.completed{text-decoration:line-through;opacity:.6}
+.overdue{border-left:4px solid var(--danger)}
+.actions button{font-size:11px;margin-right:4px}
+.filters button{width:24%;margin:2px}
+.export{background:#6c5ce7;color:#fff}
+.clear{background:var(--danger);color:#fff}
+.chart-container{margin-top:15px;background:rgba(255,255,255,.05);padding:10px;border-radius:10px}
+canvas{background:var(--card);border-radius:8px;padding:10px}
+</style>
+</head>
+
+<body>
+
+<div class="app">
+<h2>🚀 Smart To-Do</h2>
+
+<input id="title" placeholder="Task title">
+<textarea id="note" placeholder="Notes"></textarea>
+<input type="datetime-local" id="date">
+
+<select id="priority">
+<option>Low</option><option>Medium</option><option>High</option>
+</select>
+
+<input id="tags" placeholder="Tags (comma separated)">
+
+<button class="add" onclick="add()">Add Task</button>
+<button class="toggle" onclick="theme()">🌗 Light / Dark</button>
+
+<input id="search" placeholder="🔍 Search" onkeyup="render()">
+
+<div class="filters">
+<button onclick="filter='all';render()">All</button>
+<button onclick="filter='pending';render()">Pending</button>
+<button onclick="filter='done';render()">Done</button>
+<button onclick="filter='overdue';render()">Overdue</button>
+</div>
+
+<div class="stats">
+Total: <span id="t">0</span> |
+Done: <span id="d">0</span> |
+Pending: <span id="p">0</span>
+<div class="progress"><div class="bar" id="bar"></div></div>
+</div>
+
+<ul id="list"></ul>
+
+<button class="export" onclick="exportData()">⬇ Export</button>
+<input type="file" onchange="importData(this)">
+<button class="clear" onclick="reset()">🗑 Clear All</button>
+
+<!-- Chart Dashboard -->
+<div class="chart-container">
+<h3>📊 Dashboard</h3>
+<canvas id="statusChart" height="150"></canvas>
+<canvas id="priorityChart" height="150"></canvas>
+<canvas id="overdueChart" height="150"></canvas>
+</div>
+</div>
+
+<script>
+let tasks=JSON.parse(localStorage.tasks||"[]");
+let filter="all",dragI=null;
+
+function save(){localStorage.tasks=JSON.stringify(tasks)}
+function add(){
+if(!title.value)return;
+tasks.push({title:title.value,note:note.value,date:date.value,priority:priority.value,
+tags:tags.value.split(","),done:false,alerted:false});
+title.value=note.value=date.value=tags.value="";
+save();render();
+}
+
+function render(){
+list.innerHTML="";
+let now=new Date().toISOString();
+let s=search.value.toLowerCase();
+let f=tasks.filter(t=>t.title.toLowerCase().includes(s) &&
+(filter=="all"||(filter=="done"&&t.done)||(filter=="pending"&&!t.done)||(filter=="overdue"&&!t.done&&t.date&&t.date<now)));
+f.forEach((t,i)=>{
+let li=document.createElement("li");
+li.className="task"+(t.done?" completed":"")+
+(!t.done&&t.date&&t.date<now?" overdue":"");
+li.draggable=true;
+li.innerHTML=`
+<b>${t.title}</b><br>
+📝 ${t.note||"—"}<br>
+⏰ ${t.date||"No date"} | ⚡ ${t.priority}<br>
+🏷 ${t.tags.join(", ")}
+<div class="actions">
+<button onclick="done(${i})">✔</button>
+<button onclick="edit(${i})">✏</button>
+<button onclick="del(${i})">🗑</button>
+</div>`;
+drag(li,i);list.appendChild(li);
+});
+stats();charts();
+}
+
+function done(i){tasks[i].done=!tasks[i].done;save();render()}
+function del(i){tasks.splice(i,1);save();render()}
+function edit(i){let t=prompt("Edit task",tasks[i].title);if(t)tasks[i].title=t;save();render();}
+function stats(){
+let total=tasks.length;
+let done=tasks.filter(t=>t.done).length;
+t.innerText=total;d.innerText=done;p.innerText=total-d;
+bar.style.width=(total?done/total*100:0)+"%";
+}
+function theme(){document.body.classList.toggle("light")}
+setInterval(()=>{
+let now=new Date().toISOString().slice(0,16);
+tasks.forEach(t=>{if(t.date===now&&!t.alerted){alert("⏰ Reminder: "+t.title);t.alerted=true;save();}});
+},60000);
+function drag(el,i){el.ondragstart=()=>dragI=i;el.ondragover=e=>e.preventDefault();el.ondrop=()=>{[tasks[dragI],tasks[i]]=[tasks[i],tasks[dragI]];save();render();}}
+function exportData(){let a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(tasks)],{type:"json"}));a.download="tasks.json";a.click();}
+function importData(f){let r=new FileReader();r.onload=()=>{tasks=JSON.parse(r.result);save();render()};r.readAsText(f.files[0]);}
+function reset(){if(confirm("Delete all tasks?")){tasks=[];save();render();}}
+
+// ================= CHART DASHBOARD =================
+let statusChart, priorityChart, overdueChart;
+function charts(){
+let doneCount=tasks.filter(t=>t.done).length;
+let pendingCount=tasks.filter(t=>!t.done).length;
+let overdueCount=tasks.filter(t=>!t.done&&t.date&&t.date<new Date().toISOString()).length;
+let low=tasks.filter(t=>t.priority=="Low").length;
+let med=tasks.filter(t=>t.priority=="Medium").length;
+let high=tasks.filter(t=>t.priority=="High").length;
+
+// Destroy old charts
+if(statusChart)statusChart.destroy();
+if(priorityChart)priorityChart.destroy();
+if(overdueChart)overdueChart.destroy();
+
+// Status Pie Chart
+statusChart=new Chart(document.getElementById("statusChart"),{
+type:'doughnut',
+data:{labels:['Completed','Pending'],datasets:[{data:[doneCount,pendingCount],backgroundColor:['#64ffda','#ff9f43']}]},
+options:{responsive:true,plugins:{legend:{position:'bottom'}}}
+});
+// Priority Chart
+priorityChart=new Chart(document.getElementById("priorityChart"),{
+type:'bar',
+data:{labels:['Low','Medium','High'],datasets:[{label:'Priority count',data:[low,med,high],backgroundColor:['#00cec9','#fdcb6e','#d63031']}]},
+options:{responsive:true,plugins:{legend:{display:false}}}
+});
+// Overdue Chart
+overdueChart=new Chart(document.getElementById("overdueChart"),{
+type:'pie',
+data:{labels:['Overdue','On time'],datasets:[{data:[overdueCount,pendingCount-overdueCount],backgroundColor:['#ff6b6b','#00cec9']}]},
+options:{responsive:true,plugins:{legend:{position:'bottom'}}}
+});
+}
+
+render();
+</script>
+</body>
+</html>
